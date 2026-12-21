@@ -1,0 +1,73 @@
+name: Sync upstream 12.0 into patched
+
+# An upstream push does not trigger workflows in the fork. Sync the fork's
+# 12.0 branch or dispatch the workflow manually to fetch the upstream branch.
+# Requires PATCH_PR_TOKEN with Contents, Pull requests and Workflows write access.
+on:
+  push:
+    branches: ['12.0']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intro-skipper-patched-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'pa-dross/intro-skipper'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: patched
+          fetch-depth: 0
+          token: ${{ secrets.PATCH_PR_TOKEN }}
+
+      - name: Merge upstream and open a checked PR
+        env:
+          GH_TOKEN: ${{ secrets.PATCH_PR_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          git fetch --no-tags https://github.com/intro-skipper/intro-skipper.git refs/heads/12.0
+          upstream=$(git rev-parse FETCH_HEAD)
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            echo 'patched already contains upstream 12.0.'
+            exit 0
+          fi
+
+          # Without an active required check, gh pr merge --auto can merge immediately.
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/rules/branches/patched" --jq \
+            '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "test")] | length') == 0 ]]; then
+            echo '::error::Configure an active GitHub ruleset requiring the test check on patched.'
+            exit 1
+          fi
+
+          branch="sync/12.0-$upstream"
+          remote_branch=$(git ls-remote --heads origin "refs/heads/$branch")
+          if [[ -z "$remote_branch" ]]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898283+github-actions[bot]@users.noreply.github.com'
+            git switch -c "$branch"
+            if ! git merge --no-ff --no-edit -m "Merge upstream 12.0 ($upstream) into patched" "$upstream"; then
+              git diff --name-only --diff-filter=U
+              git merge --abort
+              echo '::error::Upstream 12.0 conflicts with patched; resolve the merge manually.'
+              exit 1
+            fi
+            git push origin "HEAD:refs/heads/$branch"
+          else
+            git fetch --no-tags origin "refs/heads/$branch"
+            git merge-base --is-ancestor "$upstream" FETCH_HEAD
+          fi
+
+          pr=$(gh pr list --base patched --head "$branch" --state open --json url --jq '.[0].url // empty')
+          if [[ -z "$pr" ]]; then
+            pr=$(gh pr create --base patched --head "$branch" \
+              --title "Merge upstream 12.0 (${upstream:0:12}) into patched" \
+              --body "Syncs intro-skipper/intro-skipper@${upstream} into patched. Merge after required checks pass.")
+          fi
+          gh pr merge "$pr" --auto --merge
