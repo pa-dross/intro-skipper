@@ -1,11 +1,11 @@
 name: Sync upstream 12.0 into patched
 
-# An upstream push does not trigger workflows in the fork. Sync the fork's
-# 12.0 branch or dispatch the workflow manually to fetch the upstream branch.
+# Like the Jellyfin fork, patched is the default branch and hosts the workflow.
+# Upstream pushes do not trigger fork workflows, so check upstream once daily.
 # Requires PATCH_PR_TOKEN with Contents, Pull requests and Workflows write access.
 on:
-  push:
-    branches: ['12.0']
+  schedule:
+    - cron: '17 4 * * *'
   workflow_dispatch:
 
 permissions:
