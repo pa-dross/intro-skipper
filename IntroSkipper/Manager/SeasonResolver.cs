@@ -340,7 +340,7 @@ public sealed partial class SeasonResolver(ILogger<SeasonResolver> logger, ILibr
     /// <param name="item">An episode or movie.</param>
     /// <returns>The file version.</returns>
     internal static long? FileVersion(BaseItem item)
-        => item.DateModified == DateTime.MinValue ? null : item.DateModified.Ticks;
+        => item.Size;
 
     /// <summary>
     /// Returns the runtime Jellyfin holds for an item, in seconds, or 0 when it holds none.

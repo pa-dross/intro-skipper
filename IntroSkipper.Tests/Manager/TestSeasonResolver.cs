@@ -513,6 +513,7 @@ public sealed class TestSeasonResolver
         var seriesId = Guid.NewGuid();
         var episode = JellyfinItems.Episode(Guid.NewGuid(), seriesId, Guid.NewGuid());
         episode.DateModified = new DateTime(2, DateTimeKind.Utc);
+        episode.Size = 4096;
         var series = JellyfinItems.Series(seriesId);
         series.Genres = ["Anime"];
         var resolver = CreateResolver([.. JellyfinItems.WithParents(episode).Where(item => item.Id != seriesId), series]);
@@ -520,7 +521,24 @@ public sealed class TestSeasonResolver
         var queued = Assert.Single(Assert.Single(resolver.Resolve(series)).Episodes);
 
         Assert.Equal(QueuedMediaCategory.AnimeEpisode, queued.Category);
-        Assert.Equal(2, queued.FileVersion);
+        Assert.Equal(4096, queued.FileVersion);
+    }
+
+    [Fact]
+    public void FileVersion_ChangesWithSizeButNotWithModificationTime()
+    {
+        var episode = JellyfinItems.Episode(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        episode.DateModified = new DateTime(100, DateTimeKind.Utc);
+        Assert.Null(SeasonResolver.FileVersion(episode));
+
+        episode.Size = 4096;
+        Assert.Equal(4096, SeasonResolver.FileVersion(episode));
+
+        episode.DateModified = episode.DateModified.AddDays(1);
+        Assert.Equal(4096, SeasonResolver.FileVersion(episode));
+
+        episode.Size = 8192;
+        Assert.Equal(8192, SeasonResolver.FileVersion(episode));
     }
 
     private static SeasonResolver CreateResolver(IReadOnlyList<BaseItem> items)

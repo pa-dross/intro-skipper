@@ -1733,7 +1733,7 @@ public sealed class TestSeasonReanalysisReset : IDisposable
             {
                 File.WriteAllText(_mediaPaths[index], string.Empty);
                 var episode = JellyfinItems.Episode(id, seriesId, SeasonId, path: _mediaPaths[index], episodeNumber: index + 1);
-                episode.DateModified = new DateTime(fileVersion, DateTimeKind.Utc);
+                episode.Size = fileVersion == 0 ? null : fileVersion;
                 return episode;
             })];
             _episode = episodes[0];
