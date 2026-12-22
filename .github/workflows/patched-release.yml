@@ -1,0 +1,90 @@
+name: Release patched plugin
+
+on:
+  push:
+    branches: [patched]
+    paths-ignore: [manifest.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: intro-skipper-patched-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'pa-dross/intro-skipper' && github.ref == 'refs/heads/patched'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check release prerequisites
+        env:
+          GH_TOKEN: ${{ secrets.PATCH_PR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo '::error::PATCH_PR_TOKEN is required to open the manifest PR.'
+            exit 1
+          fi
+          checks=$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/patched" --jq \
+            '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "test")] | length')
+          if [[ "$checks" == 0 ]]; then
+            echo '::error::Configure an active ruleset requiring test on patched.'
+            exit 1
+          fi
+
+      - uses: ./.github/actions/setup-build-env
+
+      - name: Assign release version
+        run: |
+          set -euo pipefail
+          tags=$(git ls-remote --tags --refs origin "refs/tags/$MAIN_VERSION/v*")
+          version=$(python .github/scripts/patched-manifest.py next-version "$FILE_VERSION" <<< "$tags")
+          sed -i -E "s#<(AssemblyVersion|FileVersion)>[^<]+</\1>#<\1>$version</\1>#g" IntroSkipper/IntroSkipper.csproj
+          sed -i "s/string\.Empty/\"$GITHUB_SHA\"/g" IntroSkipper/Helper/Commit.cs
+          echo "PLUGIN_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build and pack plugin
+        run: |
+          set -euo pipefail
+          dotnet build IntroSkipper/IntroSkipper.csproj --configuration Release --no-restore
+          zip -j "intro-skipper-v$PLUGIN_VERSION.zip" "IntroSkipper/bin/Release/$DOTNET_TFM/IntroSkipper.dll"
+
+      - name: Publish ZIP and prepare manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ $(git ls-remote origin refs/heads/patched | cut -f1) != "$GITHUB_SHA" ]]; then
+            echo '::error::patched moved during the build; run the workflow on the new head.'
+            exit 1
+          fi
+          tag="$MAIN_VERSION/v$PLUGIN_VERSION"
+          zip="intro-skipper-v$PLUGIN_VERSION.zip"
+          gh release create "$tag" "$zip" --target "$GITHUB_SHA" \
+            --title "Intro Skipper patched $PLUGIN_VERSION" --generate-notes
+          timestamp=$(gh release view "$tag" --json publishedAt --jq .publishedAt)
+          python .github/scripts/patched-manifest.py update "$PLUGIN_VERSION" "$zip" "$tag" "$timestamp"
+
+      - name: Open manifest PR
+        env:
+          GH_TOKEN: ${{ secrets.PATCH_PR_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898283+github-actions[bot]@users.noreply.github.com'
+          branch="release/manifest-$PLUGIN_VERSION"
+          git switch -c "$branch"
+          git add -- manifest.json
+          git commit -m "chore: publish plugin manifest for $PLUGIN_VERSION"
+          git push origin "HEAD:refs/heads/$branch"
+          pr=$(gh pr create --base patched --head "$branch" \
+            --title "Publish plugin manifest for $PLUGIN_VERSION" \
+            --body "Adds the ZIP for Intro Skipper patched $PLUGIN_VERSION to the Jellyfin catalog.")
+          gh pr merge "$pr" --auto --merge
