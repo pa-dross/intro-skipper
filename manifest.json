@@ -8,6 +8,14 @@
     "category": "MoviesAndShows",
     "versions": [
       {
+        "version": "12.0.11.0",
+        "changelog": "See the [release notes](https://github.com/pa-dross/intro-skipper/releases/tag/12.0/v12.0.11.0).",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/pa-dross/intro-skipper/releases/download/12.0/v12.0.11.0/intro-skipper-v12.0.11.0.zip",
+        "checksum": "ac6fbe79d68ddd0ae350b42c42bbb604",
+        "timestamp": "2026-12-24T11:38:12Z"
+      },
+      {
         "version": "12.0.10.0",
         "changelog": "See the [release notes](https://github.com/pa-dross/intro-skipper/releases/tag/12.0/v12.0.10.0).",
         "targetAbi": "12.4.0.0",
